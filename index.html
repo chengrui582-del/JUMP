@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<title>智慧城市互動跳舞平台</title>
+
+<!-- MediaPipe -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils"></script>
+
+<style>
+body {
+  margin:0;
+  font-family: Arial;
+  background:
+    linear-gradient(#000000aa,#000000aa),
+    url("https://images.unsplash.com/photo-1508057198894-247b23fe5ade");
+  background-size: cover;
+  animation: cityMove 60s linear infinite;
+  overflow: hidden;
+  color:white;
+}
+@keyframes cityMove {
+  0% { background-position:0 0; }
+  100% { background-position:-2000px 0; }
+}
+#game { display:flex; height:100vh; }
+#dance { flex:3; position:relative; overflow:hidden; }
+#line {
+  position:absolute;
+  bottom:120px;
+  width:100%;
+  height:4px;
+  background:#00ffcc;
+  box-shadow:0 0 10px #00ffcc;
+}
+.arrow {
+  position:absolute;
+  left:50%;
+  transform:translateX(-50%);
+  font-size:50px;
+  transition: all 0.1s linear;
+}
+#char {
+  position:absolute;
+  bottom:40px;
+  left:50%;
+  transform:translateX(-50%);
+  font-size:60px;
+  transition: all 0.1s ease;
+}
+#ui { flex:1; padding:15px; background:#000000aa; overflow-y:auto; }
+.card { background:#111; padding:10px; margin-bottom:10px; border-radius:8px; }
+video { width:100%; border-radius:6px; }
+button { width:100%; padding:8px; margin:4px 0; font-size:16px; cursor:pointer; }
+.badge { background:#333; padding:4px; margin:3px 0; animation: badgeGlow 1s ease; }
+@keyframes badgeGlow { 0%{box-shadow:none;}50%{box-shadow:0 0 10px yellow;}100%{box-shadow:none;} }
+</style>
+</head>
+
+<body>
+
+<!-- 使命感小視窗 -->
+<div id="mission" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:#222;padding:20px;border-radius:10px;text-align:center;z-index:999;">
+  <h2>💡 願景</h2>
+  <p>跳舞促進健康、增進專注與協作</p>
+  <button onclick="startGame()">開始遊戲</button>
+</div>
+
+<div id="game" style="display:none;">
+  <div id="dance">
+    <div id="line"></div>
+    <div id="char">🕺</div>
+  </div>
+
+  <div id="ui">
+    <!-- 角色選擇 -->
+    <div class="card">
+      <h3>選擇角色</h3>
+      <button onclick="chooseChar('🕺')">🕺 男舞者</button>
+      <button onclick="chooseChar('💃')">💃 女舞者</button>
+      <button onclick="chooseChar('👯‍♂️')">👯 雙人舞者</button>
+    </div>
+
+    <div class="card">
+      <h2>智慧城市跳舞機</h2>
+      <div id="score">分數：0<br>Combo：0</div>
+      <h3 id="judge">READY</h3>
+      <button onclick="connect()">🔌 連接跳舞平台</button>
+    </div>
+
+    <div class="card">
+      <h3>成就徽章</h3>
+      <div id="badges"></div>
+    </div>
+
+    <div class="card">
+      <h3>鏡頭偵測</h3>
+      <video id="cam" autoplay muted></video>
+    </div>
+
+    <div class="card">
+      <h3>關卡</h3>
+      <button onclick="setLevel('easy')">初級</button>
+      <button onclick="setLevel('normal')">中級</button>
+      <button onclick="setLevel('hard')">高級</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ===== 元素引用 ===== */
+const dance=document.getElementById("dance");
+const scoreEl=document.getElementById("score");
+const judgeEl=document.getElementById("judge");
+const badges=document.getElementById("badges");
+const char=document.getElementById("char");
+const mission=document.getElementById("mission");
+
+/* ===== 遊戲狀態 ===== */
+let arrows=[], score=0, combo=0, jumpPose=false, charX=50;
+
+/* ===== 成就系統 ===== */
+let stats={perfectStreak:0};
+let achievements={};
+function unlock(name){if(achievements[name]) return;achievements[name]=true;badges.innerHTML+=`<div class="badge">🏆 ${name}</div>`;}
+
+/* ===== 角色選擇 ===== */
+let charEmoji="🕺"; 
+function chooseChar(e){charEmoji=e; char.innerText=charEmoji;}
+
+/* ===== 關卡設定 ===== */
+const levels={easy:{speed:3,interval:1500}, normal:{speed:5,interval:1000}, hard:{speed:7,interval:700}};
+let currentLevel=levels.easy;
+function setLevel(lv){currentLevel=levels[lv]; alert("切換至 "+lv+" 關卡");}
+
+/* ===== 箭頭生成 ===== */
+function spawnArrow(){
+  const a=document.createElement("div");
+  a.className="arrow"; a.innerText="⬇"; a.y=0;
+  a.style.color=`hsl(${Math.random()*360},80%,60%)`; // 顏色變化
+  dance.appendChild(a); arrows.push(a);
+}
+setInterval(spawnArrow, currentLevel.interval);
+
+/* ===== 遊戲更新 ===== */
+setInterval(()=>{
+  arrows.forEach((a,i)=>{
+    a.y += currentLevel.speed;
+    a.style.top=a.y+"px";
+    if(a.y>window.innerHeight){ judge("Miss"); a.remove(); arrows.splice(i,1); }
+  });
+},16);
+
+/* ===== 判定 ===== */
+function hit(){
+  arrows.forEach((a,i)=>{
+    const hitY=window.innerHeight-120;
+    const d=Math.abs(a.y-hitY);
+    let result="Miss";
+    if(jumpPose){ if(d<20) result="Perfect"; else if(d<50) result="Good"; }
+    judge(result); jumpPose=false;
+    a.remove(); arrows.splice(i,1);
+  });
+}
+function judge(r){
+  judgeEl.innerText=r;
+  if(r==="Perfect"){ score+=100; combo++; stats.perfectStreak++; if(stats.perfectStreak>=5) unlock("連續之星"); if(Math.random()<0.2) randomTreasure(); }
+  else if(r==="Good"){ score+=50; combo++; stats.perfectStreak=0; }
+  else combo=0;
+  scoreEl.innerHTML=`分數：${score}<br>Combo：${combo}`;
+
+  // 角色動畫
+  if(r==="Perfect") { char.style.transform=`translateX(${charX}%) scale(1.3)`; setTimeout(()=>{char.style.transform=`translateX(${charX}%) scale(1)`},200);}
+}
+
+/* ===== 隨機寶物 ===== */
+function randomTreasure(){
+  const items=["💎 分數加倍","⚡ 節奏減慢","🛡 容錯提升"];
+  alert("🎁 獲得寶物："+items[Math.floor(Math.random()*items.length)]);
+}
+
+/* ===== 角色移動 ===== */
+function move(dx){ 
+  charX=Math.max(10,Math.min(90,charX+dx));
+  char.style.left=charX+"%";
+  char.style.transform=`translateX(${charX}%) rotate(${Math.sin(Date.now()/100)*5}deg)`; // 輕微晃動
+}
+
+/* ===== Web Serial ===== */
+async function connect(){
+  const port=await navigator.serial.requestPort();
+  await port.open({baudRate:9600});
+  const reader=port.readable.pipeThrough(new TextDecoderStream()).getReader();
+  while(true){
+    const {value}=await reader.read();
+    if(!value) continue;
+    if(value.includes("JUMP")) hit();
+    if(value.includes("LEFT")) move(-5);
+    if(value.includes("RIGHT")) move(5);
+  }
+}
+
+/* ===== 鏡頭姿勢 ===== */
+let lastY=null;
+const pose=new Pose({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/pose/${f}`});
+pose.onResults(res=>{
+  if(!res.poseLandmarks) return;
+  const y=(res.poseLandmarks[27].y+res.poseLandmarks[28].y)/2;
+  if(lastY && lastY-y>0.05) jumpPose=true;
+  lastY=y;
+});
+new Camera(cam,{onFrame:async()=>pose.send({image:cam}),width:640,height:480}).start();
+
+/* ===== 使命感小視窗 ===== */
+function startGame(){ mission.style.display="none"; document.getElementById("game").style.display="flex"; }
+
+</script>
+</body>
+</html>
